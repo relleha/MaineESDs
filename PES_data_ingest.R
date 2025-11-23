@@ -2,6 +2,10 @@
 
 library(tidyverse)
 library(RODBC)
+library(sf)
+library(usmap)
+library(ggplot2)
+                                                       
 
 # Set wd to data folder
 setwd("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\PES")
@@ -25,7 +29,7 @@ vegplot <- RODBC::sqlFetch(dta, "VegPlot")
 
 # Clean horizons table
 names(horizon)
-horizon <- dplyr::rename(horizon, Redox = '%Redox',
+horizon <- dplyr::rename(horizon, Pedon_ID_PK = Pedon_ID_FK, Redox = '%Redox',
                          Clay_pct = '%Clay', HorizonNotes = Notes)
 
 # Clean obs_sp table
@@ -35,13 +39,13 @@ obs_sp <- dplyr::rename(obs_sp, PlantName = Symbol, PlantName_sci = 'Scientific 
 
 # Clean overstory table
 names(overstory)
-overstory <- dplyr::select(overstory, -Natl_plant_name, -Genus, -Species, -Scientific_Name, -'%dead_trees',
+overstory <- dplyr::select(overstory, -Local_name, -Natl_plant_name, -Genus, -Species, -Scientific_Name, -'%dead_trees',
                            -'Ave_DBH_trees_>_12cm')
-overstory <- dplyr::rename(overstory, Obs_ID_PK = ID, VegPlot_ID_PK = VegPlot_ID_FK, PlantName = Plant_symbol,
-                           PlantName_common = Local_name, Plant_FG = Functional_Group, Cov_10m_greater = 'Cov_>10m',
+overstory <- dplyr::rename(overstory, Tree_obs_PK = ID, VegPlot_ID_PK = VegPlot_ID_FK, PlantName_overstory = Plant_symbol,
+                           Plant_FG_overstory = Functional_Group, Cov_10m_greater = 'Cov_>10m',
                            Cov_5m_10m = 'Cov_5-10m', Cov_5m_less = 'Cov_<_5m', Sapling_count = '#Saplings', 
                            Snag_count_12cm_greater = '#_snags_>12cm', Tree_count_12cm_greater = '#_live_trees_>12cm')
-colnames(overstory)[12:71] <- paste0("DbH_", colnames(overstory)[12:71])
+colnames(overstory)[11:70] <- paste0("DbH_", colnames(overstory)[11:70])
 
 # Clean pedon table 
 names(pedon)
@@ -60,10 +64,60 @@ site <- dplyr::rename(site, Transects_ID_PK = Transects_ID_FK, Slope = '%Slope',
 
 # Clean site_obs table 
 names(site_obs)
-site_obs <- dplyr::rename(site_obs, Date = Date_of_Observation, Rock_outcrop = '%Rock_outcrop', Surface_frags = '%Surface_frags', Comm_phase_number = Community_phase_number,
+site_obs <- dplyr::rename(site_obs, Site_Obs_PK = Site_Observation_ID_PK, Site_ID_PK = Site_ID_FK, Date = Date_of_Observation, Rock_outcrop = '%Rock_outcrop', Surface_frags = '%Surface_frags', Comm_phase_number = Community_phase_number,
                           Comm_phase_name = Community_phase, Site_obs_notes = Notes)
 
 # Clean transects table 
 names(transects)
 transects <- dplyr::rename(transects, Transect_ID = 'Transect#', Land_ownership_type = Ownership_type, Land_parcel_name = Parcel_name, Land_contact_name = 'Contact name', Land_contact_email = Contact_email,
-                           Land_contact_phone = Contact_phone, Land_permission_type = permission type)
+                           Land_contact_phone = Contact_phone, Land_permission_type = permission_type, Transect_notes = Notes)
+
+# Clean understory table
+names(understory)
+understory <- dplyr::select(understory, -Natl_plant_name, -Local_name, -Genus, -Species, -Scientific_Name)
+understory <- dplyr::rename(understory, Understory_obs_ID = ID, VegPlot_ID_PK = VegPlot_ID_FK, PlantName_understory = Plant_symbol, Plant_FG_understory = Functional_Group, Cov_2m_5m = 'Cov_2-5m',
+                            Cov_1m_2m = 'Cov_1-2m', Cov_1m_less = 'Cov_<_1m')
+
+# Clean vegplot table
+names(vegplot)
+vegplot <- dplyr::rename(vegplot, Site_Obs_PK = Site_Observation_ID_FK, Observer_VegPlot = Observer, Canopy_cover_pct_1 = '%Canopy_cover1',
+                         Canopy_cover_pct_2 = '%Canopy_cover2', Canopy_cover_pct_3 = '%Canopy_cover3', Canopy_cover_pct_4 = '%Canopy_cover4',
+                         Avg_total_canopy_pct = '%Ave_tot_canopy_cov', VegPlot_notes = Notes)
+
+
+
+
+
+
+# Convert site coordinates to lat/long
+str(site)
+# Remove NA columns
+site_sf <- dplyr::filter(site, !is.na(Easting) & !is.na(Northing))
+site_sf <- sf::st_as_sf(site_sf, 
+                        coords = c("Easting", "Northing"),
+                                   crs = 26919,
+                                   remove = FALSE)
+
+plot(site_sf["Slope"])
+# Make plot
+states <- usmap::us_map(regions = "states")
+maine <- dplyr::filter(states, abbr == "ME")
+# Join site observations to sf
+site_sf <- dplyr::left_join(site_sf, site_obs)
+# Add ecosite number
+site_sf <- site_sf %>%
+  dplyr::group_by(Ecosite_name) %>%
+  dplyr::mutate(Ecosite_number = cur_group_id()) %>%
+  dplyr::ungroup()
+site_sf$Ecosite_number <- as.factor(site_sf$Ecosite_number)
+
+sitegg <- ggplot() +
+  geom_sf(data = maine, fill = NA, color = "black") +
+  geom_sf(data = site_sf, aes(color = Ecosite_number))
+sitegg
+
+
+
+
+# How many ESDs are there?
+table(site_obs$Ecosite_name)
