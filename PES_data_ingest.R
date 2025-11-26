@@ -121,3 +121,15 @@ sitegg
 
 # How many ESDs are there?
 table(site_obs$Ecosite_name)
+
+# Save cleaned files to csvs
+getwd()
+write.csv(horizon, "CSVs\\horizon.csv", row.names = FALSE)
+write.csv(obs_sp, "CSVs\\obs_sp.csv", row.names = FALSE)
+write.csv(overstory, "CSVs\\overstory.csv", row.names = FALSE)
+write.csv(pedon, "CSVs\\pedon.csv", row.names = FALSE)
+write.csv(site, "CSVs\\site.csv", row.names = FALSE)
+write.csv(site_obs, "CSVs\\site_obs.csv", row.names = FALSE)
+write.csv(transects, "CSVs\\transects.csv", row.names = FALSE)
+write.csv(understory, "CSVs\\understory.csv", row.names = FALSE)
+write.csv(vegplot, "CSVs\\vegplot.csv", row.names = FALSE)
