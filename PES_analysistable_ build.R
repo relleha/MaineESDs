@@ -48,6 +48,7 @@ saplings <- overstory %>%
 
 colnames(saplings)[2:28] <- paste0(colnames(saplings)[2:28], "_saplings")
 
+
 # Build trees
 trees <- overstory %>%
   dplyr::select(VegPlot_ID_PK, PlantName_overstory, Tree_count_12cm_greater) %>%
@@ -59,6 +60,14 @@ colnames(trees)[2:28] <- paste0(colnames(trees)[2:28], "_trees")
 # Join overstory tables
 overstory_select <- saplings %>%
   dplyr::left_join(trees)
+
+
+# Count number of tree IDs
+tree_sp_count <- overstory %>%
+  dplyr::group_by(PlantName_overstory) %>%
+  dplyr::summarise(Count = n()) %>%
+  dplyr::rename(PlantName = PlantName_overstory) %>%
+  dplyr::left_join(obs_sp)
 
 
 # Join all select tables
@@ -85,7 +94,7 @@ ecosites <- analysis.table %>%
 analysis.table <- subset(analysis.table, analysis.table$Ecosite_name %in% ecosites$Ecosite_name)
 
 # Save to csv
-write.csv(analysis.table, "CSVs\\PES_analysistable_plotting.csv", row.names = FALSE)
+# write.csv(analysis.table, "CSVs\\PES_analysistable_plotting.csv", row.names = FALSE)
 
 # Save as separate files for python project
 # Convert ecological site names to numbers
@@ -101,7 +110,7 @@ analysis.table <- analysis.table %>%
                 AvgCanopyCover = Avg_total_canopy_pct, SoilDepth = Depth_restrict)
 
 # Save to csv
-write.csv(analysis.table, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\PES_analysistable_plotting.csv", row.names = FALSE)
+# write.csv(analysis.table, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\PES_analysistable_plotting.csv", row.names = FALSE)
 
 
 # Check python calcs
@@ -131,15 +140,15 @@ summarystats <- analysis.table %>%
                    StDev_depth = sd(SoilDepth))
 
 
-
-
+names(summarystats)
+saps <- dplyr::select(summarystats, EcositeNumber, min_saps, max_saps, mean_saps, med_saps, StDev_saplings)
 
 
 
 
   
 # As separate tables  
-psc <- dplyr::select(analysis.table, PlotName = Site_Obs_PK, EcositeNumber, Particle_size_class)
+psc <- dplyr::select(analysis.table, PlotName, EcositeNumber, Particle_size_class)
 
 sapling_sum <- analysis.table %>%
   dplyr::mutate(SaplingCount = rowSums(select(., 14:40), na.rm = TRUE)) %>%
@@ -156,9 +165,9 @@ depth <- dplyr::select(analysis.table, PlotName = Site_Obs_PK, EcositeNumber, So
 
 
 # Save to csv
-write.csv(psc, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\psc.csv", row.names = FALSE)
-write.csv(sapling_sum, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\sapling_count.csv", row.names = FALSE)
-write.csv(tree_sum, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\tree_count.csv", row.names = FALSE)
-write.csv(canopy, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\canopy_cover.csv", row.names = FALSE)
-write.csv(depth, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\soil_depth.csv", row.names = FALSE)
-write.csv(ecosites_nums, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\site_labels.csv", row.names = FALSE)
+# write.csv(psc, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\psc.csv", row.names = FALSE)
+# write.csv(sapling_sum, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\sapling_count.csv", row.names = FALSE)
+# write.csv(tree_sum, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\tree_count.csv", row.names = FALSE)
+# write.csv(canopy, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\canopy_cover.csv", row.names = FALSE)
+# write.csv(depth, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\soil_depth.csv", row.names = FALSE)
+# write.csv(ecosites_nums, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\site_labels.csv", row.names = FALSE)
