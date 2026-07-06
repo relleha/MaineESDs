@@ -164,6 +164,8 @@ depth <- dplyr::select(analysis.table, PlotName = Site_Obs_PK, EcositeNumber, So
 
 
 
+
+
 # Save to csv
 # write.csv(psc, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\psc.csv", row.names = FALSE)
 # write.csv(sapling_sum, "C:\\Users\\alexandra.heller\\Documents\\DSE 502 Data Science with Python\\Final Project\\sapling_count.csv", row.names = FALSE)
