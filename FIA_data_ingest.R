@@ -1,8 +1,7 @@
 # Ingesting FIA data
 
 library(tidyverse)
-library(rFIA)
-library(data.table)
+
 
 # Set wd to data folder
 setwd("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\FIA")
@@ -12,15 +11,25 @@ soils_lab <- read.csv("CSVs\\ME_SOILS_LAB.csv")
 names(soils_lab)
 unique(soils_lab$LAYER_TYPE)
 soils_lab_select <- dplyr::select(soils_lab, INVYR, PLOT, LAYER_TYPE, COARSE_FRACTION_PCT, PH_H2O)
-# Subset to first layer (0-4 inches) only
-soils_lab_select <- dplyr::filter(soils_lab_select, LAYER_TYPE == "MIN_1") # Should this include ORG_1?
+# Extract fragments from 0-4 inches
+frags_upper <- dplyr::filter(soils_lab_select, LAYER_TYPE == "MIN_1") # Should this include ORG_1?
 # Find average rock fragments by plot and year
 # First make a new column with year measured and plot
-soils_lab_select <- tidyr::unite(soils_lab_select, col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = FALSE)
-soils_lab_select$COARSE_FRACTION_PCT <- as.numeric(soils_lab_select$COARSE_FRACTION_PCT)
-frags <- soils_lab_select %>%
+frags_upper <- tidyr::unite(frags_upper, col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = FALSE)
+frags_upper$COARSE_FRACTION_PCT <- as.numeric(frags_upper$COARSE_FRACTION_PCT)
+frags_upper<- frags_upper %>%
   dplyr::group_by(PLOT) %>%
   dplyr::summarise(AvgFrags0_4 = mean(COARSE_FRACTION_PCT))
+
+# Extract fragments from 4-8inches
+frags_lower <- dplyr::filter(soils_lab_select, LAYER_TYPE == "MIN_2") # Should this include ORG_1?
+# Find average rock fragments by plot and year
+# First make a new column with year measured and plot
+frags_lower <- tidyr::unite(frags_lower, col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = FALSE)
+frags_lower $COARSE_FRACTION_PCT <- as.numeric(frags_lower$COARSE_FRACTION_PCT)
+frags_lower <- frags_lower %>%
+  dplyr::group_by(PLOT) %>%
+  dplyr::summarise(AvgFrags4_8 = mean(COARSE_FRACTION_PCT))
 # Look at ranges in plots/years
 frags_range <- soils_lab_select %>%
   dplyr::group_by(PLOT) %>%
@@ -52,10 +61,29 @@ depth_range <- soils_loc_select %>%
 txt1 <- soils_loc_select %>%
   dplyr::select(PlotYear, PLOT, INVYR, TXTRLYR1) %>%
   dplyr::filter(!is.na(TXTRLYR1)) 
+unique(txt1$TXTRLYR1)
   
 txt2 <- soils_loc_select %>%
   dplyr::select(PlotYear, PLOT, INVYR, TXTRLYR2) %>%
   dplyr::filter(!is.na(TXTRLYR2)) 
+# Read in lookup tables
+txtref1 <- read.csv("Lookups\\txt1_ref.csv")
+txtref2 <- read.csv("Lookups\\txt2_ref.csv")
+# Calculate particle size class by combining textures with fragments
+txt1$PLOT <- as.factor(txt1$PLOT)
+txt2$PLOT <- as.factor(txt2$PLOT)
+frags_upper$PLOT <- as.factor(frags_upper$PLOT)
+frags_lower$PLOT <- as.factor(frags_lower$PLOT)
+
+psc <- txt1 %>%
+  dplyr::left_join(txt2) %>%
+  dplyr::left_join(txtref1) %>%
+  dplyr::left_join(txtref2) %>%
+  dplyr::left_join(frags_upper) %>%
+  dplyr::left_join(frags_lower) %>%
+  dplyr::mutate(Mod = ifelse(AvgFrags0_4 > 35, "skeletal", ""))
+  
+
 
 
 # Derive tree variables
@@ -63,7 +91,7 @@ trees <- read.csv("CSVs\\ME_TREE.csv")
 head(trees)
 
 # Read in species list 
-sp_ref <- read.csv("FIA_REF_SPECIES.csv")
+sp_ref <- read.csv("Lookups\\FIA_REF_SPECIES.csv")
 sp_ref <- dplyr::select(sp_ref, SPCD, PlantName_overstory = SPECIES_ABBR)
 
 # Separate into live trees
@@ -80,7 +108,7 @@ live_trees_wide <- trees_live %>%
     tidyr::spread(key = PlantName_overstory, value = Tree_count) %>%
   dplyr::mutate_all(~replace(., is.na(.), 0))
 # Specify trees in column names
-colnames(live_trees_wide)[2:71] <- paste0(colnames(live_trees_wide)[2:71], "_trees")
+colnames(live_trees_wide)[2:81] <- paste0(colnames(live_trees_wide)[2:81], "_trees")
 
 # Live saplings
 saplings_live <- trees %>%
@@ -98,14 +126,18 @@ live_saplings_wide <- saplings_live %>%
 # Specify saplings in column names
 colnames(live_saplings_wide)[2:71] <- paste0(colnames(live_saplings_wide)[2:71], "_saplings")
 
+# Calculate relative abundances
+live_trees_wide$TotalTrees <- rowSums(live_trees_wide[, 2:81])
+# Could cross-reference total trees against COND_STATUS_CD from the condition table, where 1 = forest
+tree_abundance <- live_trees_wide
+for (i in 2:(ncol(live_trees_wide) - 1)) {
+  tree_abundance[i] <- (tree_abundance[i] / tree_abundance$TotalTrees) * 100
+}
 
 
+live_saplings_wide$TotalSaplings <- rowSums(live_saplings_wide[, 2:71])
+sap_abundance <- live_saplings_wide
+for (i in 2:(ncol(live_saplings_wide) - 1)) {
+  sap_abundance[i] <- (sap_abundance[i] / sap_abundance$TotalSaplings) * 100
+}
 
-
-saplings <- overstory %>%
-  dplyr::select(VegPlot_ID_PK, PlantName_overstory, Sapling_count) %>%
-  tidyr::spread(key = PlantName_overstory, value = Sapling_count) %>%
-  dplyr::select(-'<NA>') %>%
-  dplyr::mutate_all(~replace(., is.na(.), 0))
-
-colnames(saplings)[2:28] <- paste0(colnames(saplings)[2:28], "_saplings")
