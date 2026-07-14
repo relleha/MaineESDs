@@ -35,6 +35,14 @@ frags_range <- soils_lab_select %>%
   dplyr::group_by(PLOT) %>%
   dplyr::summarise(FragsRange = max(COARSE_FRACTION_PCT, na.rm = TRUE) - min(COARSE_FRACTION_PCT, na.rm = TRUE))
 
+# Build PH table
+ph <- dplyr::filter(soils_lab_select, LAYER_TYPE == "MIN_1" | LAYER_TYPE == "MIN_2")
+ph$PH_H2O <- as.numeric(ph$PH_H2O)
+ph <- ph %>%
+  dplyr::group_by(PLOT, INVYR) %>%
+  dplyr::summarize(AvgpH = mean(PH_H2O))
+
+
 
 # Read in soils location table
 soils_loc <- read.csv("CSVs\\ME_SOILS_SAMPLE_LOC.csv")
@@ -84,6 +92,16 @@ psc <- txt1 %>%
   dplyr::mutate(Mod = ifelse(AvgFrags0_4 > 35, "skeletal", ""))
   
 
+
+# Landform, slope, canopy cover
+names(cond)
+cond <- read.csv("CSVs\\ME_COND.csv")
+cond <- dplyr::select(cond, PLOT, INVYR, SLOPE, ASPECT, PHYSCLCD, LIVE_CANOPY_CVR_PCT, NVCS_LEVEL_1_CD:NVCS_LEVEL_8_CD)
+table(cond$PHYSCLCD)
+
+
+  
+  
 
 
 # Derive tree variables
@@ -140,4 +158,7 @@ sap_abundance <- live_saplings_wide
 for (i in 2:(ncol(live_saplings_wide) - 1)) {
   sap_abundance[i] <- (sap_abundance[i] / sap_abundance$TotalSaplings) * 100
 }
+
+
+
 

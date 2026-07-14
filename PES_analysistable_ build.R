@@ -29,13 +29,38 @@ soil_select <- dplyr::select(pedon, Pedon_ID_PK, Site_Obs_PK, Primary_drainage, 
                       Particle_size_class)
 
 names(site)
-site_select <- dplyr::select(site, Site_ID_PK, Slope, Landscape_position, Parent_material)
+site_select <- dplyr::select(site, Site_ID_PK, Slope, Elevation, Aspect, Landscape_position, Parent_material)
 
 names(site_obs)
 site_obs_select <- dplyr::select(site_obs, Site_Obs_PK, Site_ID_PK, Surface_frags, Ecosite_name)
 
 names(vegplot)
 vegplot_select <- dplyr::select(vegplot, VegPlot_ID_PK, Site_Obs_PK, Avg_total_canopy_pct)
+
+names(horizon)
+horizon_select <- dplyr::select(horizon, Horizon_ID_PK, Pedon_ID_PK = Pedon_ID_FK, Horizon, H_depth_upper, H_depth_lower,
+                                Texture, Rock_frags, pH)
+# Calculate soil variables for standardized horizons
+horizon_select$H_depth_upper_in <- horizon_select$H_depth_upper/2.54 
+horizon_select$H_depth_lower_in <- horizon_select$H_depth_lower/2.54 
+# Textures by standardized horizons
+txt_upper <- horizon_select %>%
+  dplyr::filter(H_depth_lower_in < 4.1) %>%
+  dplyr::select(Horizon_ID_PK, Pedon_ID_PK, H_depth_upper_in, H_depth_lower_in, Texture, Horizon)
+unique(txt_upper$Horizon)
+org_text_0_4 <- txt_upper %>%
+  dplyr::filter(Horizon %in% c("Oi", "Oe", "O", "Oa", "oa", "oe")) %>%
+  dplyr::select(Pedon_ID_PK) %>%
+  dplyr::mutate(org_0_4 = TRUE)
+unique(txt_upper$Texture)
+loamy_text_0_4 <- txt_upper %>%
+  dplyr::filter(Texture %in% c("sil", "fsl", "vfsl", "l", "sl")) %>%
+  dplyr::select(Pedon_ID_PK) %>%
+  dplyr::mutate(loam_0_4 = TRUE)
+
+txt_lower <- horizon_select %>%
+  dplyr::filter(H_depth_upper_in > 4 & H_depth_upper_in < 8.1) %>%
+  dplyr::select(Horizon_ID_PK, Pedon_ID_PK, H_depth_upper_in, H_depth_lower_in, Texture, Horizon)
 
 names(overstory)
 # This table is multiple rows per plot so we will reshape it to a wide table 

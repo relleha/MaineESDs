@@ -29,7 +29,7 @@ vegplot <- RODBC::sqlFetch(dta, "VegPlot")
 
 # Clean horizons table
 names(horizon)
-horizon <- dplyr::rename(horizon, Pedon_ID_PK = Pedon_ID_FK, Redox = '%Redox',
+horizon <- dplyr::rename(horizon, Redox = '%Redox',
                          Clay_pct = '%Clay', HorizonNotes = Notes)
 
 # Clean obs_sp table
