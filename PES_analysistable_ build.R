@@ -227,8 +227,8 @@ analysis.table <- soil_select %>%
   dplyr::left_join(elevation)
 # Reorder variables
 names(analysis.table)
-analysis.table <- dplyr::select(analysis.table, Site_Obs_PK, Site_ID_PK, Pedon_ID_PK, Elevation_m, 
-                                Aspect = aspect, Ecosite_name:Parent_material,
+analysis.table <- dplyr::select(analysis.table, Site_Obs_PK, Site_ID_PK, Pedon_ID_PK, Ecosite_name, Elevation_m, 
+                                Aspect = aspect, Slope, Landscape_position, Parent_material,
                                 Primary_drainage:mean_ph_4_8, Surface_frags, Avg_total_canopy_pct:TotalSnags)
 
 
@@ -248,4 +248,7 @@ ecosites <- analysis.table %>%
   dplyr::summarise(Count = n()) 
 
 # Save to csv
-write.csv(analysis.table, "CSVs\\PES_analysistable_plotting.csv", row.names = FALSE)
+write.csv(analysis.table, "CSVs\\PES_analysistable.csv", row.names = FALSE)
+
+
+# Calculate tree/sapling numbers as relative abundance

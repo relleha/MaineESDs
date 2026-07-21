@@ -1,25 +1,16 @@
 # Data exploration across forest inventory datasets
 
 library(tidyverse)
+library(vegan)
+library(cluster)
+library(randomcoloR)
 
 # Set wd to data folder
 setwd("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\")
 
 # Read in PES data
 # Analysis table
-pes_at <- read.csv("PES\\CSVs\\PES_analysistable_plotting.csv")
-names(pes_at)
-# Individual tables
-horizon <- read.csv("PES\\CSVs\\horizon.csv")
-obs_sp <- read.csv("PES\\CSVs\\obs_sp.csv")
-overstory <- read.csv("PES\\CSVs\\overstory.csv")
-pedon <- read.csv("PES\\CSVs\\pedon.csv")
-site <- read.csv("PES\\CSVs\\site.csv")
-site_obs <- read.csv("PES\\CSVs\\site_obs.csv")
-transects <- read.csv("PES\\CSVs\\transects.csv")
-understory <- read.csv("PES\\CSVs\\understory.csv")
-vegplot <- read.csv("PES\\CSVs\\vegplot.csv")
-
+pes_at <- read.csv("PES\\CSVs\\PES_analysistable.csv")
 
 
 # Read in Maine ESD keys
@@ -46,10 +37,96 @@ landforms <- masterkey %>%
 
 
 
+# Try some cluster analysis
+# First remove as many NAs as possible
+pes_at <- dplyr::select(pes_at, -Ecosite_name, -Parent_material)
+pes_at <- na.omit(pes_at)
+# Build vegetation bray-curtis matrix
+names(pes_at)
+veg <- pes_at %>%
+  dplyr::select(Avg_total_canopy_pct:TotalSnags)
+# Remove NA values
+veg <- na.omit(veg)
+# Convert to bray-curtis dissimilarity matrix
+veg.dist <- vegan::vegdist(veg, method = "bray", binary = FALSE)
+# Run a PCoA on tree indicators
+vegPCA <- cmdscale(veg.dist, eig = TRUE, k = 2)
+# Extract site scores
+scores <- as.data.frame(vegPCA$points)
+colnames(scores) <- c("Axis1", "Axis2")
+# View ordination
+vegan::ordiplot(vegPCA, type = "text")
+# Look at functional group correlation with ordination axes and plot over ordination
+fit <- vegan::envfit(vegPCA, veg, perm = 999, na.rm = TRUE, choices = c(1, 2, 3))
+fit
+plot(fit, p.max = 0.05, col = "red")
+# Groups of species differentiated along axes: PIRU + PIMA + ALIN (typo, likely an alder sp), low total canopy cover
+# THOC2 + PIRU + FRNI, low total canopy cover
+# ABBA + ACRU
+# FAGR + ACSA2
+# ACPE, high total canopy cover
+# Color by ecological sites
+pes_at <- dplyr::mutate(pes_at, Ecosite_name = ifelse(is.na(Ecosite_name), "Unknown", Ecosite_name))
+vegan::ordiplot(vegPCA, type = "none")
+ecosites <-as.factor(pes_at$Ecosite_name)
+palette_colors <- randomcoloR::distinctColorPalette(21)
+palette_colors <- palette_colors[1:length(levels(ecosites))]
+point_colors <- palette_colors[ecosites]
+plot(scores$Axis1, scores$Axis2, type = "none")
+points(scores$Axis1, scores$Axis2, col = point_colors, pch = 16, cex = 1.2)
+plot.new()
+legend("center", legend = levels(ecosites), col = palette_colors, pch = 16, bty = "n",
+       pt.cex = 1, cex = 0.5)
 
 
-pscs <- dplyr::filter(masterkey, Property == "PSC")
-textures <- dplyr::filter(masterkey, Property == "SurfaceTextures")
-textures <- textures %>%
-  dplyr::select(siteid, Property, representativeLow) %>%
-  dplyr::left_join(pscs)
+# Look at environmental variable correlation with ordination axes
+# First, create a matrix of environmental variables
+names(pes_at)
+env <- dplyr::select(pes_at, Elevation_m:Surface_frags)
+ordiplot(vegPCA, type = "text")
+fit <- envfit(vegPCA, env, perm = 999, na.rm = TRUE, choices = c(1, 2, 3))
+fit
+plot(fit, p.max = 0.01, col = "blue")
+# Too messy to see anything really
+
+
+# Test cluster number metrics
+library(labdsv)
+fg.KM.cascade <- vegan::cascadeKM(veg.dist, inf.gr = 3, sup.gr = 20, iter = 100, criterion = "ssi")
+plot(fg.KM.cascade, sortg = TRUE) # 17 or 10
+library(NbClust)
+NbClust::NbClust(veg, diss = veg.dist, distance = NULL, min.nc = 3, max.nc = 20, method = "kmeans", index = "ch")
+par(mfrow=c(1,1))
+# Fails when index set to all
+# Silhouette index: 6
+# Dunn index: 8
+
+# Fuzzy clustering
+# Start with number of clusters indicated by cluster metrics (k)
+# Adjust fuzziness/crispness with membership exponent approaching 2 for fuzzier classification
+veg.fanny <- cluster::fanny(veg.dist, k = 7, memb.exp = 1.2, maxit = 1000, keep.diss = TRUE)
+# Display's Dunn's partition coefficient (low coeff = very fuzzy, near 1 = crisp)
+veg.fanny$coeff
+# Build a dataframe of membership values
+fanny.mems <- as.data.frame(veg.fanny$membership)
+fanny.mems <- fanny.mems %>%
+  mutate_if(is.numeric, round, digits = 3)
+# Ordination of clusters
+cluster::clusplot(veg.fanny, lines = 0, labels = 3, plotchar = FALSE, col.text = "black", cex.text = 0.9)
+# Or, with ordiplot
+colors <- c("darkseagreen4", "palevioletred1", "steelblue2", "darkseagreen1",  "lightskyblue1",
+            "indianred3", "tan3", "royalblue3", "snow4", "tan4", "indianred4",
+            "darkseagreen3", "pink1", "orchid3", "royalblue4", "orchid4")
+# Ordinate
+ordiplot(vegPCA, main = "Fuzzy Clusters - Plant Abundance")
+stars(veg.fanny$membership, locatio = vegPCA, draw.segm = TRUE, add = TRUE, scale = FALSE, len = 0.12, 
+      col.segments = colors)
+ordihull(vegPCA, veg.fanny$clustering, col = "black")
+ordispider(vegPCA, veg.fanny$clustering, col = "gray", label = T)
+# Vectors
+fit <- envfit(vegPCA, fg.foliar, perm = 999, na.rm = TRUE, choices = c(1, 2, 3))
+plot(fit, p.max = 0.05, col = "blue")
+
+
+
+
