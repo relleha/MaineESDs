@@ -116,6 +116,12 @@ cond <- tidyr::unite(cond, col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remo
 
 table(cond$PHYSCLCD)
 
+slope <- cond %>%
+  dplyr::select(PlotYear, Slope = SLOPE) %>%
+  na.omit() %>%
+  dplyr::group_by(PlotYear) %>%
+  dplyr::summarise(Slope = mean(Slope))
+
 
   
   
@@ -191,4 +197,11 @@ colnames(sap_abundance)[2:71] <- paste0(colnames(sap_abundance)[2:71], "_RA")
 sap_abundance <- dplyr::select(sap_abundance, -2)
 
 
+# Count snags
+snags <- trees %>%
+  dplyr::select(PLOT, INVYR, STATUSCD, SPCD, DIA) %>%
+  tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE) %>%
+  dplyr::filter(STATUSCD == 2 & DIA > 4.73) %>%
+  dplyr::group_by(PlotYear) %>%
+  dplyr::summarise(Snag_count = n())
 

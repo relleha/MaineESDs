@@ -252,3 +252,45 @@ write.csv(analysis.table, "CSVs\\PES_analysistable.csv", row.names = FALSE)
 
 
 # Calculate tree/sapling numbers as relative abundance
+pes_at <- read.csv("CSVS\\PES_analysistable.csv")
+names(pes_at)
+pes_at <- pes_at %>%
+  dplyr::mutate(TotalSaplings = rowSums(across(c(23:49))),
+                TotalTrees= rowSums(across(c(50:76))))
+
+sap_abundance <- dplyr::select(pes_at, Site_ID_PK, ABBA_saplings:ULAM_saplings, TotalSaplings)
+
+sap_abundance <- sap_abundance
+for (i in 2:(ncol(sap_abundance) - 1)) {
+  sap_abundance[i] <- (sap_abundance[i] / sap_abundance$TotalSaplings) * 100
+}
+# Check that rowsums = 100
+sap_abundance$rowsum <- rowSums(sap_abundance[, 2:28])
+sap_abundance <- dplyr::select(sap_abundance, -rowsum)
+# Modify column names
+colnames(sap_abundance)[2:28] <- paste0(colnames(sap_abundance)[2:28], "_RA")
+
+
+
+
+tree_abundance <- dplyr::select(pes_at, Site_ID_PK, ABBA_trees:ULAM_trees, TotalTrees)
+
+
+for (i in 2:(ncol(tree_abundance) - 1)) {
+  tree_abundance[i] <- (tree_abundance[i] / tree_abundance$TotalTrees) * 100
+}
+# Check that rowsums = 100
+tree_abundance$rowsum <- rowSums(tree_abundance[, 2:28])
+tree_abundance <- dplyr::select(tree_abundance, -rowsum)
+# Modify column names
+colnames(tree_abundance)[2:28] <- paste0(colnames(tree_abundance)[2:28], "_RA")
+
+
+# Join to analysis table
+pes_at <- pes_at %>%
+  dplyr::left_join(sap_abundance) %>%
+  dplyr::left_join(tree_abundance)
+
+
+# Save to csv
+write.csv(pes_at, "CSVs\\PES_analysistable.csv", row.names = FALSE)
