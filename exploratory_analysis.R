@@ -130,3 +130,14 @@ plot(fit, p.max = 0.05, col = "blue")
 
 
 
+
+
+
+
+
+
+
+
+# Playing around with FIA data
+
+

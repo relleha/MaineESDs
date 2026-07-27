@@ -1,6 +1,7 @@
 # Ingesting FIA data
 
 library(tidyverse)
+library(stringr)
 
 
 # Set wd to data folder
@@ -116,14 +117,74 @@ cond <- tidyr::unite(cond, col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remo
 
 table(cond$PHYSCLCD)
 
+landform_ref <- read.csv("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\FIA\\Lookups\\landforms_ref.csv")
+landform <- cond %>%
+  dplyr::select(PlotYear, PHYSCLCD) %>%
+  dplyr::left_join(landform_ref) %>%
+  na.omit() %>%
+  dplyr::distinct()
+table(landform$Landform)
+table(landform$Landform_type)
+
+
 slope <- cond %>%
   dplyr::select(PlotYear, Slope = SLOPE) %>%
   na.omit() %>%
   dplyr::group_by(PlotYear) %>%
   dplyr::summarise(Slope = mean(Slope))
 
-
+# Convert to northness/eastness
+aspect <- cond %>%
+  dplyr::select(PlotYear, Aspect = ASPECT) %>%
+  na.omit() %>%
+  dplyr::mutate(Northness = cos(Aspect * (pi/180)),
+                Eastness = sin(Aspect * (pi/180))) %>%
+  dplyr::group_by(PlotYear) %>%
+  dplyr::summarise(Northness = mean(Northness), # For now, use average - not sure what to do about broad ranges within plot
+                   Eastness = mean(Eastness)) %>%
+  dplyr::mutate(across(where(is.numeric), round, 2))
   
+
+canopy <- cond %>%
+  dplyr::select(PlotYear, Canopy = LIVE_CANOPY_CVR_PCT) %>%
+  na.omit() %>%
+  dplyr::group_by(PlotYear) %>%
+  dplyr::summarise(Avg_total_canopy_pct = mean(Canopy)) %>%
+  dplyr::mutate(across(where(is.numeric), round, 1))
+
+# NVCS code
+# It seems like level 5 is the most populated and relevant to use
+# Read in crossswalk - downloaded from NatureServe Explorer filtered for Maine
+nvcs_crosswalk <- read.csv("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\USNVC\\usnvc_macrogroups_me.csv")
+
+nvcs <- cond %>%
+  dplyr::select(PlotYear, NVCS_LEVEL_5_CD) %>%
+  na.omit() %>%
+  dplyr::mutate(macrogroup_code = str_sub(NVCS_LEVEL_5_CD, -4, -1)) %>%
+  dplyr::mutate(macrogroup_code = trimws(macrogroup_code)) %>%
+  dplyr::filter(!is.na(macrogroup_code) & !(macrogroup_code %in% c("", "-5", ".1.2"))) %>%
+  dplyr::left_join(nvcs_crosswalk) %>%
+  dplyr::distinct() 
+# Two macrogroups needed to be added that were not present in the downloaded list from NatureServe but were in FIA - M302 and M014
+# M014 has over 12,440 FIA plots but is not present in the USNVC catalog - I had to find a match for this code through google search
+
+# Elevation
+plotsnap <- read.csv("CSVs\\ME_PLOTSNAP.csv")
+names(plotsnap)
+plotsnap <- dplyr::select(plotsnap, PLOT, INVYR, ELEV)
+plotsnap <- tidyr::unite(plotsnap, col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE)
+
+elev <- plotsnap %>%
+  dplyr::select(PlotYear, Elevation = ELEV) %>%
+  na.omit() %>%
+  dplyr::mutate(Elevation_m = Elevation/3.281) %>%
+  dplyr::group_by(PlotYear) %>%
+  dplyr::summarise(Elevation_m = mean(Elevation_m)) %>%
+  dplyr::mutate(across(where(is.numeric), round, 0))
+
+
+
+
   
 
 # Derive tree variables
@@ -205,3 +266,38 @@ snags <- trees %>%
   dplyr::group_by(PlotYear) %>%
   dplyr::summarise(Snag_count = n())
 
+
+
+
+
+
+
+# Join all into analysis table
+analysis.table <- nvcs %>%
+  dplyr::left_join(elev) %>%
+  dplyr::left_join(aspect) %>%
+  dplyr::left_join(slope) %>%
+  dplyr::left_join(landform) %>%
+  dplyr::left_join(depth) %>%
+  dplyr::left_join(txt1) %>%
+  dplyr::left_join(txt2) %>%
+  dplyr::left_join(frags_upper) %>%
+  dplyr::left_join(canopy) %>%
+  dplyr::left_join(sap_abundance) %>%
+  dplyr::left_join(tree_abundance) %>%
+  dplyr::left_join(snags) %>%
+  dplyr::rename(Site_ID_PK = PlotYear) %>%
+  dplyr::mutate(Year = str_sub(Site_ID_PK, -4, -1))
+
+
+
+  write.csv(analysis.table, "CSVs\\FIA_analysistable.csv", row.names = FALSE)
+
+
+
+# If we omit all NAs, how many are left?
+x <- na.omit(analysis.table)
+# Which has the most NA?
+which.max(colSums(is.na(analysis.table)))
+sort(colSums(is.na(analysis.table)), decreasing = TRUE)
+# Soil variables are the most incomplete 
