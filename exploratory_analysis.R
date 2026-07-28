@@ -139,5 +139,65 @@ plot(fit, p.max = 0.05, col = "blue")
 
 
 # Playing around with FIA data
+fia_at <- read.csv("FIA\\CSVs\\FIA_analysistable.csv")
+
+# Try some cluster analysis
+# First remove as many NAs as possible
+which.max(colSums(is.na(fia_at)))
+sort(colSums(is.na(fia_at)))
+# Try doing only most recent year for each plot
+fia_latest <- dplyr::mutate(fia_at, Plot = str_extract(Site_ID_PK, "^[^_]+"))
+fia_latest$Year <- as.integer(fia_latest$Year)
+fia_latest <- fia_latest %>%
+  dplyr::slice_max(order_by = Year, by = Plot)
+sort(colSums(is.na(fia_latest)))
+
+fia_latest <- dplyr::select(fia_latest, -Depth_restrict, -clay_0_4, -org_0_4, -loam_0_4, -sand_0_4, -loam_4_8, -org_4_8,
+                            -clay_4_8, -sand_4_8, -AvgFrags0_4)
+fia_latest <- na.omit(fia_latest)
+# Split by site type
+unique(fia_at$Landform_type)
+mesic <- dplyr::filter(fia_latest, Landform_type == "mesic")
+xeric <- dplyr::filter(fia_at, Landform_type == "xeric")
+hydric <- dplyr::filter(fia_at, Landform_type == "hydric")
+# Most are mesic, hydric > xeric
 
 
+# Build vegetation bray-curtis matrix
+names(xeric)
+veg <- fia_latest %>%
+  dplyr::select(ABBA_saplings_RA:ULRU_trees_RA, Snag_count)
+# Remove NA values
+veg <- na.omit(veg)
+# Convert to bray-curtis dissimilarity matrix
+veg.dist <- vegan::vegdist(veg, method = "bray", binary = FALSE)
+# Run a PCoA on tree indicators
+vegPCA <- cmdscale(veg.dist, eig = TRUE, k = 2)
+# Extract site scores
+scores <- as.data.frame(vegPCA$points)
+colnames(scores) <- c("Axis1", "Axis2")
+# View ordination
+vegan::ordiplot(vegPCA, type = "text")
+# Look at functional group correlation with ordination axes and plot over ordination
+fit <- vegan::envfit(vegPCA, veg, perm = 999, na.rm = TRUE, choices = c(1, 2, 3))
+fit
+plot(fit, p.max = 0.05, col = "red")
+# Color by ecological sites
+vegan::ordiplot(vegPCA, type = "none")
+landform <-as.factor(fia_latest$Landform_type)
+palette_colors <- randomcoloR::distinctColorPalette(8)
+palette_colors <- palette_colors[1:length(levels(landform))]
+point_colors <- palette_colors[landform]
+plot(scores$Axis1, scores$Axis2, type = "none")
+points(scores$Axis1, scores$Axis2, col = point_colors, pch = 16, cex = 1.2)
+plot.new()
+legend("center", legend = levels(landform), col = palette_colors, pch = 16, bty = "n",
+       pt.cex = 1, cex = 0.5)
+plot(fit, p.max = 0.05, col = "red")
+# Env vars
+names(mesic)
+env <- dplyr::select(mesic, Elevation_m:Slope)
+ordiplot(vegPCA, type = "text")
+fit <- envfit(vegPCA, env, perm = 999, na.rm = TRUE, choices = c(1, 2, 3))
+fit
+plot(fit, p.max = 0.01, col = "blue")
