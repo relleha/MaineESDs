@@ -7,6 +7,116 @@ library(stringr)
 # Set wd to data folder
 setwd("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\FIA")
 
+analysis.table <- read.csv("CSVs\\FIA_analysistable.csv")
+
+
+
+# Read in FIA reference tables
+for_type <- read.csv("CSVs\\REF_FOREST_TYPE.csv")
+
+######################### Pulling data in from csv FIA files
+# Condition table - site attributes and land types
+cond <- read.csv("CSVs\\ME_COND.csv")
+names(cond)
+
+# Rules for including FIA plots
+# 1) Must be on forest land (COND_STATUS_CD == 1)
+# 2) Must not have multiple conditions mapped due to differences in tree density (MAPDEN == 1)
+
+# How many forest types are present?
+table(cond$FORTYPCD)
+
+# How many plots have multiple conditions?
+condcount <- cond %>%
+  dplyr::group_by(PLOT, INVYR) %>%
+  dplyr::summarise(Count = n())
+# For many plots, many conditions are present in early sampling years (1995)
+
+
+# Finding the single condition that makes up the greatest proportion of the plot after Costanza et al. 2018
+# Then remove plots where COND_STATUS_CD != 1 to keep only majority forested plots
+# And add a unique ID for each plot/year/condition for subsetting other tables
+cond <- cond %>%
+  tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = FALSE) %>%
+  dplyr::group_by(PlotYear) %>%
+  dplyr::slice(which.max(CONDPROP_UNADJ)) %>%
+  dplyr::ungroup() %>%
+  dplyr::filter(COND_STATUS_CD == 1) %>%
+  tidyr::unite(col = "PK", c("PlotYear", "CONDID"), sep = "_", remove = FALSE)
+
+
+# Landform, slope, canopy cover
+table(cond$PHYSCLCD)
+
+landform_ref <- read.csv("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\FIA\\Lookups\\landforms_ref.csv")
+
+landform <- cond %>%
+  dplyr::select(PK, PHYSCLCD) %>%
+  dplyr::left_join(landform_ref) %>%
+  na.omit() %>%
+  dplyr::distinct()
+table(landform$Landform)
+table(landform$Landform_type)
+
+
+slope <- cond %>%
+  dplyr::select(PK, Slope = SLOPE) %>%
+  na.omit() %>%
+  dplyr::group_by(PK) %>%
+  dplyr::summarise(Slope = mean(Slope))
+
+# Convert to northness/eastness
+aspect <- cond %>%
+  dplyr::select(PK, Aspect = ASPECT) %>%
+  na.omit() %>%
+  dplyr::mutate(Northness = cos(Aspect * (pi/180)),
+                Eastness = sin(Aspect * (pi/180))) %>%
+  dplyr::group_by(PK) %>%
+  dplyr::summarise(Northness = mean(Northness), # For now, use average - not sure what to do about broad ranges within plot
+                   Eastness = mean(Eastness)) %>%
+  dplyr::mutate(across(where(is.numeric), round, 2))
+
+
+canopy <- cond %>%
+  dplyr::select(PK, Canopy = LIVE_CANOPY_CVR_PCT) %>%
+  na.omit() %>%
+  dplyr::group_by(PK) %>%
+  dplyr::summarise(Avg_total_canopy_pct = mean(Canopy)) %>%
+  dplyr::mutate(across(where(is.numeric), round, 1))
+
+# NVCS code
+# It seems like level 5 is the most populated and relevant to use
+# Read in crossswalk - downloaded from NatureServe Explorer filtered for Maine
+nvcs_crosswalk <- read.csv("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\USNVC\\usnvc_macrogroups_me.csv")
+
+nvcs <- cond %>%
+  dplyr::select(PlotYear, PK, NVCS_LEVEL_5_CD) %>%
+  na.omit() %>%
+  dplyr::mutate(macrogroup_code = str_sub(NVCS_LEVEL_5_CD, -4, -1)) %>%
+  dplyr::mutate(macrogroup_code = trimws(macrogroup_code)) %>%
+  dplyr::filter(!is.na(macrogroup_code) & !(macrogroup_code %in% c("", "-5", ".1.2"))) %>%
+  dplyr::left_join(nvcs_crosswalk) %>%
+  dplyr::distinct() 
+# Two macrogroups needed to be added that were not present in the downloaded list from NatureServe but were in FIA - M302 and M014
+# M014 has over 12,440 FIA plots but is not present in the USNVC catalog - I had to find a match for this code through google search
+
+# Elevation
+plotsnap <- read.csv("CSVs\\ME_PLOTSNAP.csv")
+names(plotsnap)
+plotsnap <- dplyr::select(plotsnap, PLOT, INVYR, ELEV)
+plotsnap <- tidyr::unite(plotsnap, col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE)
+
+elev <- plotsnap %>%
+  dplyr::select(PlotYear, Elevation = ELEV) %>%
+  na.omit() %>%
+  dplyr::mutate(Elevation_m = Elevation/3.281) %>%
+  dplyr::group_by(PlotYear) %>%
+  dplyr::summarise(Elevation_m = mean(Elevation_m)) %>%
+  dplyr::mutate(across(where(is.numeric), round, 0))
+
+
+
+
 # Read in soils table
 soils_lab <- read.csv("CSVs\\ME_SOILS_LAB.csv")
 names(soils_lab)
@@ -109,83 +219,10 @@ textures <- dplyr::left_join(txt1, txt2)
   
 
 
-# Landform, slope, canopy cover
-cond <- read.csv("CSVs\\ME_COND.csv")
-names(cond)
-cond <- dplyr::select(cond, PLOT, INVYR, SLOPE, ASPECT, PHYSCLCD, LIVE_CANOPY_CVR_PCT, NVCS_LEVEL_1_CD:NVCS_LEVEL_8_CD)
-cond <- tidyr::unite(cond, col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE)
-
-table(cond$PHYSCLCD)
-
-landform_ref <- read.csv("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\FIA\\Lookups\\landforms_ref.csv")
-landform <- cond %>%
-  dplyr::select(PlotYear, PHYSCLCD) %>%
-  dplyr::left_join(landform_ref) %>%
-  na.omit() %>%
-  dplyr::distinct()
-table(landform$Landform)
-table(landform$Landform_type)
-
-
-slope <- cond %>%
-  dplyr::select(PlotYear, Slope = SLOPE) %>%
-  na.omit() %>%
-  dplyr::group_by(PlotYear) %>%
-  dplyr::summarise(Slope = mean(Slope))
-
-# Convert to northness/eastness
-aspect <- cond %>%
-  dplyr::select(PlotYear, Aspect = ASPECT) %>%
-  na.omit() %>%
-  dplyr::mutate(Northness = cos(Aspect * (pi/180)),
-                Eastness = sin(Aspect * (pi/180))) %>%
-  dplyr::group_by(PlotYear) %>%
-  dplyr::summarise(Northness = mean(Northness), # For now, use average - not sure what to do about broad ranges within plot
-                   Eastness = mean(Eastness)) %>%
-  dplyr::mutate(across(where(is.numeric), round, 2))
-  
-
-canopy <- cond %>%
-  dplyr::select(PlotYear, Canopy = LIVE_CANOPY_CVR_PCT) %>%
-  na.omit() %>%
-  dplyr::group_by(PlotYear) %>%
-  dplyr::summarise(Avg_total_canopy_pct = mean(Canopy)) %>%
-  dplyr::mutate(across(where(is.numeric), round, 1))
-
-# NVCS code
-# It seems like level 5 is the most populated and relevant to use
-# Read in crossswalk - downloaded from NatureServe Explorer filtered for Maine
-nvcs_crosswalk <- read.csv("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\USNVC\\usnvc_macrogroups_me.csv")
-
-nvcs <- cond %>%
-  dplyr::select(PlotYear, NVCS_LEVEL_5_CD) %>%
-  na.omit() %>%
-  dplyr::mutate(macrogroup_code = str_sub(NVCS_LEVEL_5_CD, -4, -1)) %>%
-  dplyr::mutate(macrogroup_code = trimws(macrogroup_code)) %>%
-  dplyr::filter(!is.na(macrogroup_code) & !(macrogroup_code %in% c("", "-5", ".1.2"))) %>%
-  dplyr::left_join(nvcs_crosswalk) %>%
-  dplyr::distinct() 
-# Two macrogroups needed to be added that were not present in the downloaded list from NatureServe but were in FIA - M302 and M014
-# M014 has over 12,440 FIA plots but is not present in the USNVC catalog - I had to find a match for this code through google search
-
-# Elevation
-plotsnap <- read.csv("CSVs\\ME_PLOTSNAP.csv")
-names(plotsnap)
-plotsnap <- dplyr::select(plotsnap, PLOT, INVYR, ELEV)
-plotsnap <- tidyr::unite(plotsnap, col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE)
-
-elev <- plotsnap %>%
-  dplyr::select(PlotYear, Elevation = ELEV) %>%
-  na.omit() %>%
-  dplyr::mutate(Elevation_m = Elevation/3.281) %>%
-  dplyr::group_by(PlotYear) %>%
-  dplyr::summarise(Elevation_m = mean(Elevation_m)) %>%
-  dplyr::mutate(across(where(is.numeric), round, 0))
 
 
 
 
-  
 
 # Derive tree variables
 trees <- read.csv("CSVs\\ME_TREE.csv")
@@ -195,37 +232,78 @@ head(trees)
 sp_ref <- read.csv("Lookups\\FIA_REF_SPECIES.csv")
 sp_ref <- dplyr::select(sp_ref, SPCD, PlantName_overstory = SPECIES_ABBR)
 
-# Separate into live trees
+# Create condition specific PK
+
+
+# Separate into live trees and filter to match COND selection
+# Remove unknown tree species
 trees_live <- trees %>%
-  dplyr::select(PLOT, INVYR, STATUSCD, SPCD, DIA) %>%
+  dplyr::select(PLOT, INVYR, CONDID, STATUSCD, SPCD, DIA) %>%
   tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE) %>%
+  tidyr::unite(col = "PK", c("PlotYear", "CONDID"), sep = "_", remove = FALSE) %>%
   dplyr::filter(STATUSCD == 1 & DIA > 4.73) %>%
   dplyr::left_join(sp_ref) %>%
-  dplyr::select(PlotYear, SPCD, PlantName_overstory) %>%
-  dplyr::group_by(PlotYear, PlantName_overstory) %>%
-  dplyr::summarise(Tree_count = n())
+  dplyr::select(PK, PlotYear, SPCD, PlantName_overstory) %>%
+  dplyr::group_by(PK, PlotYear, PlantName_overstory) %>%
+  dplyr::summarise(Tree_count = n()) %>%
+  dplyr::ungroup() %>%
+  dplyr::filter(!PlantName_overstory %in% c("2TB", "2TE", "2TREE")) %>%
+  subset(PK %in% cond$PK)
 # Spread to wide table
 live_trees_wide <- trees_live %>%
-    tidyr::spread(key = PlantName_overstory, value = Tree_count) %>%
+  tidyr::spread(key = PlantName_overstory, value = Tree_count) %>%
   dplyr::mutate_all(~replace(., is.na(.), 0))
-# Specify trees in column names
-colnames(live_trees_wide)[2:81] <- paste0(colnames(live_trees_wide)[2:81], "_trees")
+
+
 
 # Live saplings
 saplings_live <- trees %>%
-dplyr::select(PLOT, INVYR, STATUSCD, SPCD, DIA) %>%
+  dplyr::select(PLOT, INVYR, CONDID, STATUSCD, SPCD, DIA) %>%
   tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE) %>%
+  tidyr::unite(col = "PK", c("PlotYear", "CONDID"), sep = "_", remove = FALSE) %>%
   dplyr::filter(STATUSCD == 1 & DIA <= 4.73) %>%
   dplyr::left_join(sp_ref) %>%
-  dplyr::select(PlotYear, SPCD, PlantName_overstory) %>%
-  dplyr::group_by(PlotYear, PlantName_overstory) %>%
-  dplyr::summarise(Sapling_count = n())
+  dplyr::select(PK, PlotYear, SPCD, PlantName_overstory) %>%
+  dplyr::group_by(PK, PlotYear, PlantName_overstory) %>%
+  dplyr::summarise(Sapling_count = n()) %>%
+  dplyr::ungroup() %>%
+  dplyr::filter(!PlantName_overstory %in% c("2TB", "2TE", "2TREE")) %>%
+  subset(PK %in% cond$PK)
 # Spread to wide table
 live_saplings_wide <- saplings_live %>%
   tidyr::spread(key = PlantName_overstory, value = Sapling_count) %>%
   dplyr::mutate_all(~replace(., is.na(.), 0))
+
+
+
+# Join saplings and trees and query for rare species (present at < 5 plots)
+tree_sp <- live_trees_wide %>%
+  dplyr::bind_rows(live_saplings_wide) %>%
+  dplyr::mutate_all(~replace(., is.na(.), 0))
+
+colSums(tree_sp [sapply(tree_sp , is.numeric)], na.rm = TRUE)
+
+rare <- c("ACER", "ACNE2", "AEGL", "BENI", "BETUL", "CAAL27", "CEOC", "CHTH2", "FRAXI", "FRQU", "LITU", "PATO2", "PLOC", "POHE4", "SORBU", 
+          "COFL2", "MORUS", "PIPU5", "RHCA3", "SOAU", "TADI2")
+
+
+# Filter out rare species
+live_trees_wide <- live_trees_wide[, !(names(live_trees_wide) %in% rare)]
+live_saplings_wide <- live_saplings_wide[, !(names(live_saplings_wide) %in% rare)]
+
+
+# Specify trees in column names
+names(live_trees_wide)
+colnames(live_trees_wide)[3:64] <- paste0(colnames(live_trees_wide)[3:64], "_trees")
+
+
 # Specify saplings in column names
-colnames(live_saplings_wide)[2:71] <- paste0(colnames(live_saplings_wide)[2:71], "_saplings")
+colnames(live_saplings_wide)[3:60] <- paste0(colnames(live_saplings_wide)[3:60], "_saplings")
+
+
+
+
+
 
 # Calculate relative abundances
 live_trees_wide$TotalTrees <- rowSums(live_trees_wide[, 2:81])
@@ -260,11 +338,14 @@ sap_abundance <- dplyr::select(sap_abundance, -2)
 
 # Count snags
 snags <- trees %>%
-  dplyr::select(PLOT, INVYR, STATUSCD, SPCD, DIA) %>%
-  tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE) %>%
-  dplyr::filter(STATUSCD == 2 & DIA > 4.73) %>%
-  dplyr::group_by(PlotYear) %>%
-  dplyr::summarise(Snag_count = n())
+  dplyr::select(PLOT, INVYR, CONDID, STATUSCD, SPCD, DIA) %>%
+  tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = FALSE) %>%
+  tidyr::unite(col = "PK", c("PlotYear", "CONDID"), sep = "_", remove = FALSE) %>%
+  dplyr::filter(STATUSCD == 2) %>%
+  dplyr::group_by(PK,PlotYear) %>%
+  dplyr::summarise(Snag_count = n()) %>%
+  dplyr::ungroup() %>%
+  subset(PK %in% cond$PK)
 
 
 
@@ -283,15 +364,18 @@ analysis.table <- nvcs %>%
   dplyr::left_join(txt2) %>%
   dplyr::left_join(frags_upper) %>%
   dplyr::left_join(canopy) %>%
-  dplyr::left_join(sap_abundance) %>%
-  dplyr::left_join(tree_abundance) %>%
-  dplyr::left_join(snags) %>%
-  dplyr::rename(Site_ID_PK = PlotYear) %>%
-  dplyr::mutate(Year = str_sub(Site_ID_PK, -4, -1))
+  dplyr::left_join(live_saplings_wide) %>%
+  dplyr::left_join(live_trees_wide) %>%
+  dplyr::left_join(snags) 
+
+# Replace NA with 0 for species columns
+names(analysis.table)
+analysis.table <- dplyr::mutate(analysis.table, across(25:145, ~replace_na(., 0)))
 
 
 
-  write.csv(analysis.table, "CSVs\\FIA_analysistable.csv", row.names = FALSE)
+
+write.csv(analysis.table, "CSVs\\FIA_analysistable.csv", row.names = FALSE)
 
 
 
