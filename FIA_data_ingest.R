@@ -2,7 +2,8 @@
 
 library(tidyverse)
 library(stringr)
-
+library(data.table)
+library(BiodiversityR)
 
 # Set wd to data folder
 setwd("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\FIA")
@@ -100,6 +101,15 @@ nvcs <- cond %>%
 # Two macrogroups needed to be added that were not present in the downloaded list from NatureServe but were in FIA - M302 and M014
 # M014 has over 12,440 FIA plots but is not present in the USNVC catalog - I had to find a match for this code through google search
 
+
+# FIA forest type
+names(cond)
+forest_type <- cond %>%
+  dplyr::select(PLOT, INVYR, VALUE = FORTYPCD) %>%
+  dplyr::left_join(for_type) %>%
+  tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_") %>%
+  dplyr::select(PlotYear, FIA_type_code = VALUE, FIA_type = MEANING)
+
 # Elevation
 plotsnap <- read.csv("CSVs\\ME_PLOTSNAP.csv")
 names(plotsnap)
@@ -124,6 +134,8 @@ unique(soils_lab$LAYER_TYPE)
 soils_lab_select <- dplyr::select(soils_lab, INVYR, PLOT, LAYER_TYPE, COARSE_FRACTION_PCT, PH_H2O)
 soils_lab_select$COARSE_FRACTION_PCT <- as.numeric(soils_lab_select$COARSE_FRACTION_PCT)
 soils_lab_select$PH_H2O <- as.numeric(soils_lab_select$PH_H2O)
+
+
 # Extract fragments from 0-4 inches
 frags_upper <- dplyr::filter(soils_lab_select, LAYER_TYPE == "MIN_1") # Should this include ORG_1?
 # Find average rock fragments by plot and year
@@ -232,8 +244,6 @@ head(trees)
 sp_ref <- read.csv("Lookups\\FIA_REF_SPECIES.csv")
 sp_ref <- dplyr::select(sp_ref, SPCD, PlantName_overstory = SPECIES_ABBR)
 
-# Create condition specific PK
-
 
 # Separate into live trees and filter to match COND selection
 # Remove unknown tree species
@@ -303,39 +313,6 @@ colnames(live_saplings_wide)[3:60] <- paste0(colnames(live_saplings_wide)[3:60],
 
 
 
-
-
-# Calculate relative abundances
-live_trees_wide$TotalTrees <- rowSums(live_trees_wide[, 2:81])
-# Could cross-reference total trees against COND_STATUS_CD from the condition table, where 1 = forest
-tree_abundance <- live_trees_wide
-for (i in 2:(ncol(live_trees_wide) - 1)) {
-  tree_abundance[i] <- (tree_abundance[i] / tree_abundance$TotalTrees) * 100
-}
-# Check that rowsums = 100
-tree_abundance$rowsum <- rowSums(tree_abundance[, 2:81])
-tree_abundance <- dplyr::select(tree_abundance, -rowsum)
-# Modify column names
-colnames(tree_abundance)[2:81] <- paste0(colnames(tree_abundance)[2:81], "_RA")
-# Remove generic tree species column
-tree_abundance <- dplyr::select(tree_abundance, -2)
-
-
-
-live_saplings_wide$TotalSaplings <- rowSums(live_saplings_wide[, 2:71])
-sap_abundance <- live_saplings_wide
-for (i in 2:(ncol(live_saplings_wide) - 1)) {
-  sap_abundance[i] <- (sap_abundance[i] / sap_abundance$TotalSaplings) * 100
-}
-# Check that rowsums = 100
-sap_abundance$rowsum <- rowSums(sap_abundance[, 2:71])
-sap_abundance <- dplyr::select(sap_abundance, -rowsum)
-# Modify column names
-colnames(sap_abundance)[2:71] <- paste0(colnames(sap_abundance)[2:71], "_RA")
-# Remove generic tree species column
-sap_abundance <- dplyr::select(sap_abundance, -2)
-
-
 # Count snags
 snags <- trees %>%
   dplyr::select(PLOT, INVYR, CONDID, STATUSCD, SPCD, DIA) %>%
@@ -349,12 +326,53 @@ snags <- trees %>%
 
 
 
+# Calculate species importance value, with basal area in square feet
+head(trees)
+iv <- trees %>%
+  dplyr::select(PLOT, INVYR, CONDID, STATUSCD, SPCD, DIA) %>%
+  tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE) %>%
+  tidyr::unite(col = "PK", c("PlotYear", "CONDID"), sep = "_", remove = FALSE) %>%
+  dplyr::filter(STATUSCD == 1 & DIA > 1) %>%
+  dplyr::left_join(sp_ref) %>%
+  dplyr::select(PK, PlantName_overstory, DIA) %>%
+  dplyr::mutate(Count = rep(1, each = nrow(.)),
+                BasalArea = 0.005454*DIA^2,
+                forest = "all_plots") %>%
+  dplyr::select(-DIA) 
+
+
+# Sum of relative abundance and basal area of species in each plot, multiplied by 100
+# Absolute calcs
+iv_sum <- iv %>%
+  dplyr::group_by(PK, PlantName_overstory) %>%
+  dplyr::summarise(abs_density = n(),
+                   abs_dominance = sum(BasalArea),
+                   presence = 1) %>%
+  dplyr::ungroup()
+# Relative calcs
+iv_rel <- iv_sum %>%
+  dplyr::group_by(PK) %>%
+  dplyr::mutate(rel_density = (abs_density/sum(abs_density))*100,
+                rel_dominance = (abs_dominance/sum(abs_dominance))*100,
+                IVI = rel_density + rel_dominance) %>%
+  dplyr::ungroup() %>%
+  dplyr::select(PK, PlantName_overstory, IVI) %>%
+  dplyr::filter(!PlantName_overstory %in% c("2TB", "2TE", "2TREE")) 
+
+iv_wide <- tidyr::pivot_wider(iv_rel, names_from = PlantName_overstory, values_from = IVI, values_fill = 0)
+# Specify IV in column names
+names(iv_wide)
+colnames(iv_wide)[2:87] <- paste0(colnames(iv_wide)[2:87], "_IV")
+
+
+
 
 
 
 
 # Join all into analysis table
 analysis.table <- nvcs %>%
+  dplyr::left_join(forest_type) %>%
   dplyr::left_join(elev) %>%
   dplyr::left_join(aspect) %>%
   dplyr::left_join(slope) %>%
@@ -366,11 +384,12 @@ analysis.table <- nvcs %>%
   dplyr::left_join(canopy) %>%
   dplyr::left_join(live_saplings_wide) %>%
   dplyr::left_join(live_trees_wide) %>%
+  dplyr::left_join(iv_wide) %>%
   dplyr::left_join(snags) 
 
 # Replace NA with 0 for species columns
 names(analysis.table)
-analysis.table <- dplyr::mutate(analysis.table, across(25:145, ~replace_na(., 0)))
+analysis.table <- dplyr::mutate(analysis.table, across(27:146, ~replace_na(., 0)))
 
 
 
