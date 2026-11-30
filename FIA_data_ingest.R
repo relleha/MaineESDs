@@ -8,14 +8,82 @@ library(BiodiversityR)
 # Set wd to data folder
 setwd("C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\FIA")
 
+# Read in analysis table
 analysis.table <- read.csv("CSVs\\FIA_analysistable.csv")
 
 
 
 # Read in FIA reference tables
 for_type <- read.csv("CSVs\\REF_FOREST_TYPE.csv")
+ref_sp <- read.csv("CSVs\\REF_SPECIES.csv")
+ref_sp_group <- read.csv("CSVs\\REF_SPECIES_GROUP.csv")
+
+# Show csvs
+list.files(path = "C:\\Users\\alexandra.heller\\Documents\\ESDs\\Data\\FIA\\CSVs", pattern = "\\.csv$", ignore.case = TRUE)
 
 ######################### Pulling data in from csv FIA files
+# Check which plots have P2VEG 
+plot <- cond <- read.csv("CSVs\\ME_PLOT.csv")
+names(plot)
+p2status <- plot %>%
+  dplyr::select(PLOT, P2VEG_SAMPLING_STATUS_CD) %>%
+  dplyr::filter(P2VEG_SAMPLING_STATUS_CD == 1)
+
+
+# Save fuzzed/swapped lat/long
+loc <- dplyr::select(plot, PLOT, INVYR, LAT, LON)
+
+
+# P2VEG done at 1139 times/plots
+# P2VEG structure table is full - spp level table is empty
+p2veg_str <- read.csv("CSVs\\ME_P2VEG_SUBP_STRUCTURE.csv")
+names(p2veg_str)
+unique(p2veg_str$GROWTH_HABIT_CD)
+# Select columns to keep
+understory_fgs <- p2veg_str %>%
+  dplyr::select(PLOT, INVYR, CONDID, SUBP, GROWTH_HABIT_CD, LAYER, COVER_PCT) %>%
+  tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE) %>%
+  tidyr::unite(col = "PK", c("PlotYear", "CONDID"), sep = "_", remove = TRUE) %>%
+  subset(PK %in% fia_at$PK)
+# Calculate mean functional group for each layer (mean across subplots) and keep the "aerial estimate" cover by FG
+understory_fgs <- understory_fgs %>%
+  dplyr::group_by(PK, GROWTH_HABIT_CD, LAYER) %>%
+  dplyr::summarise(MEAN_FG_COVER_PCT = mean(COVER_PCT)) %>%
+  dplyr::filter(LAYER == 5) %>%
+  tidyr::spread(key = GROWTH_HABIT_CD, value = MEAN_FG_COVER_PCT) %>%
+  dplyr::select(-LAYER) %>%
+  dplyr::ungroup()
+
+
+# VEG_PLOT_SPECIES is the full species list for each plot (subplots combined)
+veg_sp <- read.csv("CSVs\\ME_VEG_PLOT_SPECIES.csv")
+names(veg_sp)
+# ME_VEG_SUBPLOT has ground cover, canopy cover by layer
+veg_subplot <- read.csv("CSVs\\ME_VEG_SUBPLOT.csv")
+names(veg_subplot)
+# Subplot sp has percent cover by sp, total and by layer
+veg_subplot_sp <- read.csv("CSVs\\ME_VEG_SUBPLOT_SPP.csv")
+names(veg_subplot_sp)
+# Select columns to keep
+understory_sp <- veg_subplot_sp %>%
+  dplyr::select(PLOT, INVYR, SUBP, VEG_SPCD, SP_CANOPY_COVER_TOTAL) %>%
+  tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE) %>%
+  dplyr::group_by(PlotYear, VEG_SPCD) %>%
+  dplyr::summarise(MEAN_SP_COVER_PCT = mean(SP_CANOPY_COVER_TOTAL)) %>%
+  dplyr::ungroup() %>%
+  dplyr::filter(!grepl("^2", VEG_SPCD)) %>%
+  tidyr::spread(key = VEG_SPCD, value = MEAN_SP_COVER_PCT) %>%
+  dplyr::mutate_all(~replace(., is.na(.), 0))
+
+# Write to csv
+write.csv(understory_fgs, "CSVs\\understory_fgs.csv", row.names = FALSE)
+write.csv(understory_sp, "CSVs\\understory_sp.csv", row.names = FALSE)
+
+
+
+
+
+
 # Condition table - site attributes and land types
 cond <- read.csv("CSVs\\ME_COND.csv")
 names(cond)
@@ -239,6 +307,7 @@ textures <- dplyr::left_join(txt1, txt2)
 # Derive tree variables
 trees <- read.csv("CSVs\\ME_TREE.csv")
 head(trees)
+names(trees)
 
 # Read in species list 
 sp_ref <- read.csv("Lookups\\FIA_REF_SPECIES.csv")
@@ -366,6 +435,18 @@ colnames(iv_wide)[2:87] <- paste0(colnames(iv_wide)[2:87], "_IV")
 
 
 
+# Pull out damage codes; look for EAB
+# AGENTCD 10 == insect damage
+# DAMAGE_AGENT_CD 15087 == emerald ash borer
+pests <- trees %>%
+  dplyr::select(PLOT, INVYR, CONDID, STATUSCD, AGENTCD, DAMAGE_AGENT_CD1, DAMAGE_AGENT_CD2, DAMAGE_AGENT_CD3) %>%
+  tidyr::unite(col = "PlotYear", c("PLOT", "INVYR"), sep = "_", remove = TRUE) %>%
+  tidyr::unite(col = "PK", c("PlotYear", "CONDID"), sep = "_", remove = FALSE) %>%
+  dplyr::filter(AGENTCD == 10 | DAMAGE_AGENT_CD1 == 15087 | 
+                  DAMAGE_AGENT_CD2 == 15087 | DAMAGE_AGENT_CD3 == 15087)
+
+
+
 
 
 
@@ -390,8 +471,6 @@ analysis.table <- nvcs %>%
 # Replace NA with 0 for species columns
 names(analysis.table)
 analysis.table <- dplyr::mutate(analysis.table, across(27:146, ~replace_na(., 0)))
-
-
 
 
 write.csv(analysis.table, "CSVs\\FIA_analysistable.csv", row.names = FALSE)
